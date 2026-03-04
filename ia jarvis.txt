@@ -1,0 +1,228 @@
+supreme-ai
+│ package.json
+│ server.js
+│ .env
+│ .gitignore
+│ README.md
+│
+└── public
+    │ index.html
+    │ login.html
+    │ style.css
+    │ app.js
+    │
+    └── models
+        │ avatar.glb
+ <!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128/examples/js/loaders/GLTFLoader.js"></script>
+</head>
+<body>
+
+<div id="hud">
+  <div class="scanline"></div>
+  <div class="radar"></div>
+</div>
+
+<div id="3d"></div>
+
+<div class="panel">
+  <input id="msg" placeholder="Comando...">
+  <button onclick="send()">Enviar</button>
+  <button onclick="listen()">🎤</button>
+  <button onclick="createImage()">🖼️</button>
+  <button onclick="createVideo()">🎬</button>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
+
+body{
+ margin:0;
+ background:black;
+ color:#00ffff;
+ font-family:Orbitron, sans-serif;
+ overflow:hidden;
+}
+
+#3d{
+ position:absolute;
+ width:100%;
+ height:100%;
+}
+
+.panel{
+ position:fixed;
+ bottom:20px;
+ width:100%;
+ text-align:center;
+ z-index:10;
+}
+
+input{
+ padding:10px;
+ width:60%;
+ background:black;
+ border:1px solid #00ffff;
+ color:#00ffff;
+}
+
+button{
+ padding:10px;
+ margin:5px;
+ background:#00ffff;
+ border:none;
+ cursor:pointer;
+}
+
+#hud .scanline{
+ position:absolute;
+ width:100%;
+ height:2px;
+ background:#00ffff;
+ animation:scan 4s linear infinite;
+}
+
+@keyframes scan{
+ 0%{top:0}
+ 100%{top:100%}
+}
+
+.radar{
+ position:absolute;
+ width:200px;
+ height:200px;
+ border:2px solid #00ffff;
+ border-radius:50%;
+ top:20px;
+ right:20px;
+ animation:spin 10s linear infinite;
+}
+
+@keyframes spin{
+ from{transform:rotate(0)}
+ to{transform:rotate(360deg)}
+}
+
+const userId = localStorage.getItem("userId");
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(75,window.innerWidth/window.innerHeight,0.1,1000);
+const renderer = new THREE.WebGLRenderer({alpha:true,antialias:true});
+renderer.setSize(window.innerWidth,window.innerHeight);
+document.getElementById("3d").appendChild(renderer.domElement);
+
+const light = new THREE.PointLight(0x00ffff,2);
+light.position.set(5,5,5);
+scene.add(light);
+
+camera.position.z = 3;
+
+let avatar, mixer, mouth;
+
+const loader = new THREE.GLTFLoader();
+loader.load("models/avatar.glb", function(gltf){
+  avatar = gltf.scene;
+  avatar.scale.set(1.5,1.5,1.5);
+  scene.add(avatar);
+
+  // detectar boca (morph target)
+  avatar.traverse(obj=>{
+    if(obj.isMesh && obj.morphTargetInfluences){
+      mouth = obj;
+    }
+  });
+});
+
+// IA olha para o mouse
+document.addEventListener("mousemove", e=>{
+  if(avatar){
+    const x = (e.clientX/window.innerWidth)*2-1;
+    avatar.rotation.y = x*0.5;
+  }
+});
+
+// animação respiração + boca
+function animate(){
+ requestAnimationFrame(animate);
+
+ if(avatar){
+   avatar.position.y = Math.sin(Date.now()*0.002)*0.05;
+ }
+
+ renderer.render(scene,camera);
+}
+animate();
+
+// SINCRONIZAÇÃO BOCA
+function speak(text){
+ const speech = new SpeechSynthesisUtterance(text);
+ speech.lang="pt-BR";
+
+ speech.onstart=()=>{
+   if(mouth) mouth.morphTargetInfluences[0]=1;
+ };
+
+ speech.onend=()=>{
+   if(mouth) mouth.morphTargetInfluences[0]=0;
+ };
+
+ speechSynthesis.speak(speech);
+}
+
+// VOZ
+function listen(){
+ const rec=new(window.SpeechRecognition||window.webkitSpeechRecognition)();
+ rec.lang="pt-BR";
+ rec.onresult=e=>{
+  msg.value=e.results[0][0].transcript;
+  send();
+ };
+ rec.start();
+}
+
+// CHAT
+async function send(){
+ const res=await fetch("/chat",{
+  method:"POST",
+  headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({message:msg.value,userId})
+ });
+ const data=await res.json();
+ speak(data.reply);
+}
+
+// IMAGEM
+async function createImage(){
+ const res=await fetch("/image",{
+  method:"POST",
+  headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({prompt:msg.value})
+ });
+ const data=await res.json();
+ const img=document.createElement("img");
+ img.src=data.image;
+ img.style.width="300px";
+ document.body.appendChild(img);
+}
+
+// VIDEO
+async function createVideo(){
+ const res=await fetch("/video",{
+  method:"POST",
+  headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({prompt:msg.value})
+ });
+ const data=await res.json();
+ const video=document.createElement("video");
+ video.src=data.video;
+ video.controls=true;
+ video.style.width="400px";
+ document.body.appendChild(video);
+}
+
